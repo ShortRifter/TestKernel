@@ -93,7 +93,12 @@ def make_header(kernel: bytes) -> bytes:
 
 
 def validate_appended_dtb(kernel: bytes) -> str:
-    """Validate the FDT appended after the gzip-compressed ARM64 Image."""
+    """Validate one Qualcomm SDM450 base FDT appended to the gzip kernel.
+
+    The A20s board selection lives in the separate DTBO partition. The base
+    DTB is the Qualcomm SDM450 + PMI632 SoC tree and must not be mislabeled
+    with a guessed Samsung board identity.
+    """
     decoder = zlib.decompressobj(16 + zlib.MAX_WBITS)
     try:
         decoder.decompress(kernel)
@@ -101,6 +106,7 @@ def validate_appended_dtb(kernel: bytes) -> str:
         raise ValueError(f"invalid gzip kernel payload: {exc}") from exc
     if not decoder.eof:
         raise ValueError("gzip kernel payload is incomplete")
+
     tail = decoder.unused_data
     magic = b"\xd0\x0d\xfe\xed"
     offset = tail.find(magic, 0, min(len(tail), 4096))
@@ -111,6 +117,7 @@ def validate_appended_dtb(kernel: bytes) -> str:
     dtb = tail[offset:]
     if len(dtb) < 40:
         raise ValueError("appended DTB is shorter than the FDT header")
+
     (fdt_magic, total, off_struct, off_strings, off_reserve,
      version, last_compatible, _boot_cpuid, size_strings,
      size_struct) = struct.unpack_from(">10I", dtb, 0)
@@ -120,39 +127,34 @@ def validate_appended_dtb(kernel: bytes) -> str:
         raise ValueError("unsupported FDT version")
     if (off_struct < 40 or off_strings < 40 or off_reserve < 40
             or off_struct + size_struct > total
-            or off_strings + size_strings > total or off_reserve >= total):
+            or off_strings + size_strings > total
+            or off_reserve + 16 > total):
         raise ValueError("appended DTB contains out-of-range FDT sections")
+
     structure = dtb[off_struct:off_struct + size_struct]
     strings = dtb[off_strings:off_strings + size_strings]
     pos = 0
     depth = -1
     compatible = None
-    board_id = None
-    symbols_depth = None
-    symbols_seen = False
-    symbols_empty = True
+    saw_end = False
     while pos + 4 <= len(structure):
         token = struct.unpack_from(">I", structure, pos)[0]
         pos += 4
-        if token == 1:
+        if token == 1:  # FDT_BEGIN_NODE
             end = structure.find(b"\x00", pos)
             if end < 0:
                 raise ValueError("malformed FDT node name")
-            node_name = structure[pos:end].decode("ascii", "replace")
             pos = (end + 4) & ~3
             depth += 1
-            if depth == 1 and node_name == "__symbols__":
-                symbols_seen = True
-                symbols_depth = depth
-            elif symbols_depth is not None and depth > symbols_depth:
-                symbols_empty = False
-        elif token == 2:
-            if depth == symbols_depth:
-                symbols_depth = None
+            if depth > 64:
+                raise ValueError("FDT node nesting is unreasonable")
+        elif token == 2:  # FDT_END_NODE
+            if depth < 0:
+                raise ValueError("FDT has an unmatched FDT_END_NODE")
             depth -= 1
-        elif token == 3:
-            if pos + 8 > len(structure):
-                raise ValueError("truncated FDT property")
+        elif token == 3:  # FDT_PROP
+            if depth < 0 or pos + 8 > len(structure):
+                raise ValueError("truncated or misplaced FDT property")
             length, name_offset = struct.unpack_from(">II", structure, pos)
             pos += 8
             if pos + length > len(structure) or name_offset >= len(strings):
@@ -163,35 +165,31 @@ def validate_appended_dtb(kernel: bytes) -> str:
             name = strings[name_offset:name_end]
             value = structure[pos:pos + length]
             if depth == 0 and name == b"compatible":
-                compatible = tuple(x.decode("ascii", "replace")
-                                   for x in value.rstrip(b"\x00").split(b"\x00"))
-            elif depth == 0 and name == b"qcom,board-id":
-                if length != 8:
-                    raise ValueError("A20s qcom,board-id must contain two cells")
-                board_id = struct.unpack(">II", value)
-            elif symbols_depth is not None and depth >= symbols_depth:
-                symbols_empty = False
+                if not value.endswith(b"\x00"):
+                    raise ValueError("root compatible property is not NUL-terminated")
+                values = value[:-1].split(b"\x00")
+                if not values or any(not item for item in values):
+                    raise ValueError("root compatible property contains an empty entry")
+                compatible = tuple(item.decode("ascii", "replace") for item in values)
             pos = (pos + length + 3) & ~3
-        elif token == 4:
+        elif token == 4:  # FDT_NOP
             continue
-        elif token == 9:
+        elif token == 9:  # FDT_END
+            if depth != -1:
+                raise ValueError("FDT ended before all nodes were closed")
+            saw_end = True
             break
         else:
             raise ValueError(f"unknown FDT structure token: {token}")
+
+    if not saw_end:
+        raise ValueError("appended DTB is missing FDT_END")
     if not compatible:
         raise ValueError("appended DTB has no root compatible property")
-    if "samsung,a20s" not in compatible:
-        raise ValueError("appended DTB is not identified as the Samsung Galaxy A20s: "
-                         + ", ".join(compatible))
     if "qcom,sdm450" not in compatible:
-        raise ValueError("Samsung Galaxy A20s DTB is missing the qcom,sdm450 SoC compatible: "
+        raise ValueError("appended base DTB is not Qualcomm SDM450: "
                          + ", ".join(compatible))
-    if board_id != (8, 0):
-        raise ValueError(f"Samsung Galaxy A20s DTB must have qcom,board-id <8 0>, got {board_id!r}")
-    if not symbols_seen or not symbols_empty:
-        raise ValueError("Samsung bootloader requires an empty root __symbols__ node")
     return ", ".join(compatible)
-
 
 def build_boot_image(kernel: bytes) -> bytes:
     """Wrap Image.gz-dtb and add the A20s bootloader compatibility trailer."""
