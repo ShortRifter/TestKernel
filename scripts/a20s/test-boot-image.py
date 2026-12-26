@@ -15,8 +15,7 @@ MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
 
 
-def make_test_dtb():
-    compatible = b"qcom,sdm450\x00"
+def make_test_dtb(compatible=b"samsung,a20s\x00qcom,sdm450\x00"):
     strings = b"compatible\x00"
     structure = (
         struct.pack(">I", 1) + b"\x00\x00\x00\x00"
@@ -33,9 +32,13 @@ def make_test_dtb():
     return header + bytes(16) + structure + strings
 
 
+def make_test_kernel():
+    return gzip.compress(b"synthetic A20s kernel\n" * 1024, mtime=0) + make_test_dtb()
+
+
 class BootImageTests(unittest.TestCase):
     def test_creates_full_size_boot_image_and_validates_every_section(self):
-        kernel = gzip.compress(b"synthetic A20s kernel\n" * 1024, mtime=0) + make_test_dtb()
+        kernel = make_test_kernel()
         image = MODULE.build_boot_image(kernel)
         info = MODULE.verify_boot_image(image, kernel)
         self.assertEqual(len(image), 64 * 1024 * 1024)
@@ -49,6 +52,11 @@ class BootImageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no appended FDT"):
             MODULE.build_boot_image(gzip.compress(b"kernel", mtime=0))
 
+    def test_rejects_generic_sdm450_dtb_without_a20s_identity(self):
+        kernel = gzip.compress(b"kernel", mtime=0) + make_test_dtb(b"qcom,sdm450\x00")
+        with self.assertRaisesRegex(ValueError, "not identified as the Samsung Galaxy A20s"):
+            MODULE.build_boot_image(kernel)
+
     def test_rejects_non_gzip_payload(self):
         with self.assertRaisesRegex(ValueError, "not gzip-based"):
             MODULE.build_boot_image(b"not-a-kernel")
@@ -58,7 +66,7 @@ class BootImageTests(unittest.TestCase):
             MODULE.build_boot_image(b"")
 
     def test_rejects_corrupted_embedded_payload(self):
-        kernel = gzip.compress(b"kernel", mtime=0)
+        kernel = make_test_kernel()
         image = bytearray(MODULE.build_boot_image(kernel))
         image[MODULE.PAGE_SIZE + 2] ^= 0xFF
         with self.assertRaisesRegex(ValueError, "does not match"):

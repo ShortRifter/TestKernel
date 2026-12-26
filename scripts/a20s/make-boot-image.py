@@ -161,8 +161,11 @@ def validate_appended_dtb(kernel: bytes) -> str:
             raise ValueError(f"unknown FDT structure token: {token}")
     if not compatible:
         raise ValueError("appended DTB has no root compatible property")
-    if not any(x.startswith("qcom,sdm450") for x in compatible):
-        raise ValueError("appended DTB is not identified as a Qualcomm SDM450 device: "
+    if "samsung,a20s" not in compatible:
+        raise ValueError("appended DTB is not identified as the Samsung Galaxy A20s: "
+                         + ", ".join(compatible))
+    if "qcom,sdm450" not in compatible:
+        raise ValueError("Samsung Galaxy A20s DTB is missing the qcom,sdm450 SoC compatible: "
                          + ", ".join(compatible))
     return ", ".join(compatible)
 
