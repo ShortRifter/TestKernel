@@ -46,7 +46,7 @@ class BootImageTests(unittest.TestCase):
         self.assertEqual(info["partition"], "boot")
         self.assertEqual(info["ramdisk_size_bytes"], 0)
         self.assertEqual(info["board"], "SRPSF13B002")
-        self.assertEqual(info["dtb_compatible"], "qcom,sdm450")
+        self.assertEqual(info["dtb_compatible"], "samsung,a20s, qcom,sdm450")
 
     def test_rejects_kernel_without_appended_dtb(self):
         with self.assertRaisesRegex(ValueError, "no appended FDT"):
@@ -73,7 +73,7 @@ class BootImageTests(unittest.TestCase):
             MODULE.verify_boot_image(bytes(image), kernel)
 
     def test_rejects_corrupted_samsung_footer(self):
-        kernel = gzip.compress(b"kernel", mtime=0)
+        kernel = make_test_kernel()
         image = bytearray(MODULE.build_boot_image(kernel))
         image[-MODULE.AVB_FOOTER_SIZE] = 0
         with self.assertRaisesRegex(ValueError, "missing AVBf"):
