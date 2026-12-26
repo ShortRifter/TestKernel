@@ -124,7 +124,9 @@ jobs:
         continue-on-error: true
         run: bash scripts/a20s/test-mops-emu.sh
       - name: Test standalone A20s boot-image builder
-        run: python3 scripts/a20s/test-boot-image.py
+        run: |
+          python3 scripts/a20s/test-boot-image.py
+          python3 scripts/a20s/test-dtbo-image.py
       - name: Verify PON and camera resource lifetimes
         run: python3 scripts/a20s/test-pon-camera-cleanup.py
       - name: Syntax-check BPF smoke tests (runtime requires target device)
@@ -214,9 +216,20 @@ jobs:
           test -s "$testout/fs/verity/built-in.o"
           test -s "$testout/fs/f2fs/built-in.o"
           grep -Fxq '# CONFIG_FS_VERITY is not set' out/.config
+      - name: Fetch and validate the TeamWin A20s reference DTBO
+        run: |
+          set -euo pipefail
+          dtbo_commit="3fb638c52fd52ade6f5b5a474fb44ae505e57340"
+          expected_blob="4665fb3e563de46d62f3e77ebb4654301ceaf3ec"
+          curl --fail --location --retry 3 "https://raw.githubusercontent.com/TeamWin/android_device_samsung_a20s/${dtbo_commit}/prebuilt/dtbo.img" --output "$RUNNER_TEMP/a20s-reference-dtbo.img"
+          actual_blob="$(git hash-object "$RUNNER_TEMP/a20s-reference-dtbo.img")"
+          test "$actual_blob" = "$expected_blob" || { echo "Unexpected TeamWin A20s DTBO blob: $actual_blob" >&2; exit 1; }
+          python3 scripts/a20s/validate-dtbo-image.py "$RUNNER_TEMP/a20s-reference-dtbo.img" --info "$RUNNER_TEMP/a20s-reference-dtbo-info.json"
       - name: Verify build outputs
         run: |
           mkdir artifacts
+          cp "$RUNNER_TEMP/a20s-reference-dtbo.img" artifacts/dtbo.img
+          cp "$RUNNER_TEMP/a20s-reference-dtbo-info.json" artifacts/dtbo-image-info.json
           cp out/arch/arm64/boot/{Image,Image.gz,Image.gz-dtb} artifacts/
           cp out/.config artifacts/kernel.config
           # Release the Pronto module compiled against this exact kernel ABI.
@@ -297,6 +310,8 @@ jobs:
           gzip -t artifacts/Image.gz
           gzip -dc artifacts/Image.gz | cmp - artifacts/Image
           grep -Fxq CONFIG_BUILD_ARM64_APPENDED_DTB_IMAGE=y artifacts/kernel.config
+          grep -Fxq 'CONFIG_BUILD_ARM64_APPENDED_DTB_IMAGE_NAMES="qcom/sdm450-pmi632"' artifacts/kernel.config
+          test -s out/arch/arm64/boot/dts/qcom/sdm450-pmi632.dtb
           test -s artifacts/Image.gz-dtb
       - name: Verify Android Uprobe BPF support
         if: github.ref == 'refs/heads/a20s-modern-backports'
@@ -334,6 +349,7 @@ jobs:
           printf '%s\n' 'Standalone Android boot image v1 for the A20s normal boot partition.' > artifacts/boot-image-status.txt
           printf '%s\n' 'Image includes the appended DTB, Samsung SignerVer02 compatibility block, and 64 MiB partition footer.' >> artifacts/boot-image-status.txt
           printf '%s\n' 'This image is not a recovery.img; recovery ramdisk and hardware boot are not verified.' >> artifacts/boot-image-status.txt
+          printf '%s\n' 'Separate TeamWin A20s MTP-S3 DTBO reference is included as dtbo.img; variant-specific boot compatibility is not hardware-verified.' >> artifacts/boot-image-status.txt
           printf 'Source commit: %s\nWorkflow run: %s/%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >> artifacts/boot-image-status.txt
           cd artifacts
           rm -f SHA256SUMS

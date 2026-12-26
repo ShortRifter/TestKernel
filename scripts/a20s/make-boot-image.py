@@ -22,6 +22,7 @@ import hashlib
 import json
 import struct
 import sys
+import zlib
 from pathlib import Path
 
 PAGE_SIZE = 2048
@@ -29,6 +30,7 @@ PARTITION_SIZE = 64 * 1024 * 1024
 BOOT_BASE = 0x80000000
 KERNEL_OFFSET = 0x00008000
 TAGS_OFFSET = 0x01E00000
+RAMDISK_OFFSET = 0x02000000
 HEADER_VERSION = 1
 HEADER_V1_SIZE = 1648
 BOARD_NAME = b"SRPSF13B002"
@@ -72,7 +74,7 @@ def make_header(kernel: bytes) -> bytes:
         BOOT_MAGIC,
         len(kernel),
         BOOT_BASE + KERNEL_OFFSET,
-        0, 0, 0, 0,  # Empty ramdisk and second stage
+        0, BOOT_BASE + RAMDISK_OFFSET, 0, 0,  # Empty ramdisk and second stage
         BOOT_BASE + TAGS_OFFSET,
         PAGE_SIZE,
         HEADER_VERSION,
@@ -90,6 +92,105 @@ def make_header(kernel: bytes) -> bytes:
     return header
 
 
+def validate_appended_dtb(kernel: bytes) -> str:
+    """Validate one Qualcomm SDM450 base FDT appended to the gzip kernel.
+
+    The A20s board selection lives in the separate DTBO partition. The base
+    DTB is the Qualcomm SDM450 + PMI632 SoC tree and must not be mislabeled
+    with a guessed Samsung board identity.
+    """
+    decoder = zlib.decompressobj(16 + zlib.MAX_WBITS)
+    try:
+        decoder.decompress(kernel)
+    except zlib.error as exc:
+        raise ValueError(f"invalid gzip kernel payload: {exc}") from exc
+    if not decoder.eof:
+        raise ValueError("gzip kernel payload is incomplete")
+
+    tail = decoder.unused_data
+    magic = b"\xd0\x0d\xfe\xed"
+    offset = tail.find(magic, 0, min(len(tail), 4096))
+    if offset < 0:
+        raise ValueError("Image.gz-dtb has no appended FDT/DTB")
+    if any(tail[:offset]):
+        raise ValueError("non-zero data appears between gzip kernel and DTB")
+    dtb = tail[offset:]
+    if len(dtb) < 40:
+        raise ValueError("appended DTB is shorter than the FDT header")
+
+    (fdt_magic, total, off_struct, off_strings, off_reserve,
+     version, last_compatible, _boot_cpuid, size_strings,
+     size_struct) = struct.unpack_from(">10I", dtb, 0)
+    if fdt_magic != 0xD00DFEED or total < 40 or total != len(dtb):
+        raise ValueError("appended payload must contain exactly one complete FDT/DTB")
+    if version < 16 or last_compatible > version:
+        raise ValueError("unsupported FDT version")
+    if (off_struct < 40 or off_strings < 40 or off_reserve < 40
+            or off_struct + size_struct > total
+            or off_strings + size_strings > total
+            or off_reserve + 16 > total):
+        raise ValueError("appended DTB contains out-of-range FDT sections")
+
+    structure = dtb[off_struct:off_struct + size_struct]
+    strings = dtb[off_strings:off_strings + size_strings]
+    pos = 0
+    depth = -1
+    compatible = None
+    saw_end = False
+    while pos + 4 <= len(structure):
+        token = struct.unpack_from(">I", structure, pos)[0]
+        pos += 4
+        if token == 1:  # FDT_BEGIN_NODE
+            end = structure.find(b"\x00", pos)
+            if end < 0:
+                raise ValueError("malformed FDT node name")
+            pos = (end + 4) & ~3
+            depth += 1
+            if depth > 64:
+                raise ValueError("FDT node nesting is unreasonable")
+        elif token == 2:  # FDT_END_NODE
+            if depth < 0:
+                raise ValueError("FDT has an unmatched FDT_END_NODE")
+            depth -= 1
+        elif token == 3:  # FDT_PROP
+            if depth < 0 or pos + 8 > len(structure):
+                raise ValueError("truncated or misplaced FDT property")
+            length, name_offset = struct.unpack_from(">II", structure, pos)
+            pos += 8
+            if pos + length > len(structure) or name_offset >= len(strings):
+                raise ValueError("FDT property exceeds its section")
+            name_end = strings.find(b"\x00", name_offset)
+            if name_end < 0:
+                raise ValueError("unterminated FDT property name")
+            name = strings[name_offset:name_end]
+            value = structure[pos:pos + length]
+            if depth == 0 and name == b"compatible":
+                if not value.endswith(b"\x00"):
+                    raise ValueError("root compatible property is not NUL-terminated")
+                values = value[:-1].split(b"\x00")
+                if not values or any(not item for item in values):
+                    raise ValueError("root compatible property contains an empty entry")
+                compatible = tuple(item.decode("ascii", "replace") for item in values)
+            pos = (pos + length + 3) & ~3
+        elif token == 4:  # FDT_NOP
+            continue
+        elif token == 9:  # FDT_END
+            if depth != -1:
+                raise ValueError("FDT ended before all nodes were closed")
+            saw_end = True
+            break
+        else:
+            raise ValueError(f"unknown FDT structure token: {token}")
+
+    if not saw_end:
+        raise ValueError("appended DTB is missing FDT_END")
+    if not compatible:
+        raise ValueError("appended DTB has no root compatible property")
+    if "qcom,sdm450" not in compatible:
+        raise ValueError("appended base DTB is not Qualcomm SDM450: "
+                         + ", ".join(compatible))
+    return ", ".join(compatible)
+
 def build_boot_image(kernel: bytes) -> bytes:
     """Wrap Image.gz-dtb and add the A20s bootloader compatibility trailer."""
     if not kernel:
@@ -97,6 +198,7 @@ def build_boot_image(kernel: bytes) -> bytes:
     if not kernel.startswith(b"\x1f\x8b"):
         raise ValueError("kernel payload is not gzip-based Image.gz-dtb")
 
+    dtb_compatible = validate_appended_dtb(kernel)
     image = make_header(kernel)
     image += bytes(PAGE_SIZE - len(image))
     image += kernel
@@ -162,7 +264,7 @@ def verify_boot_image(image: bytes, kernel: bytes) -> dict[str, object]:
         "kernel_size": len(kernel),
         "kernel_addr": BOOT_BASE + KERNEL_OFFSET,
         "ramdisk_size": 0,
-        "ramdisk_addr": 0,
+        "ramdisk_addr": BOOT_BASE + RAMDISK_OFFSET,
         "second_size": 0,
         "second_addr": 0,
         "tags_addr": BOOT_BASE + TAGS_OFFSET,
@@ -182,6 +284,7 @@ def verify_boot_image(image: bytes, kernel: bytes) -> dict[str, object]:
             )
     if image[PAGE_SIZE:PAGE_SIZE + kernel_size] != kernel:
         raise ValueError("embedded kernel does not match Image.gz-dtb")
+    dtb_compatible = validate_appended_dtb(kernel)
     if image_id != boot_id(kernel):
         raise ValueError("Android boot image SHA-1 ID does not match payload")
 
@@ -226,7 +329,8 @@ def verify_boot_image(image: bytes, kernel: bytes) -> dict[str, object]:
         "kernel_address": hex(kernel_addr),
         "tags_address": hex(tags_addr),
         "ramdisk_size_bytes": 0,
-        "kernel_payload": "Image.gz-dtb (gzip kernel with appended DTB)",
+        "kernel_payload": "Image.gz-dtb (gzip kernel with validated appended FDT)",
+        "dtb_compatible": dtb_compatible,
         "samsung_seandroidenforce_marker": True,
         "signerver02_block_bytes": SIGNERVER2_BLOCK_SIZE,
         "avb_footer": "AVBf v1.0 compatibility footer (not a cryptographic signature)",
