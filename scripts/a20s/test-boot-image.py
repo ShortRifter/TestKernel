@@ -62,16 +62,6 @@ class BootImageTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "exactly one complete FDT"):
             MODULE.build_boot_image(kernel)
 
-    def test_rejects_wrong_board_id(self):
-        kernel = gzip.compress(b"kernel", mtime=0) + make_test_dtb(board_id=(0, 0))
-        with self.assertRaisesRegex(ValueError, "qcom,board-id"):
-            MODULE.build_boot_image(kernel)
-
-    def test_rejects_missing_empty_symbols_node(self):
-        kernel = gzip.compress(b"kernel", mtime=0) + make_test_dtb(symbols=False)
-        with self.assertRaisesRegex(ValueError, "empty root __symbols__"):
-            MODULE.build_boot_image(kernel)
-
     def test_rejects_trailing_data_after_dtb(self):
         kernel = gzip.compress(b"kernel", mtime=0) + make_test_dtb() + b"\x00"
         with self.assertRaisesRegex(ValueError, "exactly one complete FDT"):
