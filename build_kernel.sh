@@ -93,6 +93,11 @@ for symbol in F2FS_FS F2FS_FS_XATTR F2FS_FS_POSIX_ACL F2FS_FS_SECURITY F2FS_FS_E
   if [[ "${GSI_PROFILE:-1}" == 0 && "$symbol" == CGROUP_PIDS ]]; then continue; fi
   grep -Fxq "CONFIG_$symbol=y" "$out/.config" || { echo "Missing CONFIG_$symbol" >&2; exit 1; }
 done
+if [[ "${GSI_PROFILE:-1}" == 1 ]]; then
+  for setting in CONFIG_EROFS_FS=y CONFIG_EROFS_FS_XATTR=y CONFIG_EROFS_FS_POSIX_ACL=y CONFIG_EROFS_FS_SECURITY=y CONFIG_EROFS_FS_ZIP=y CONFIG_ARM64_LEGACY_ISA_EMULATION=y CONFIG_ARM64_MOPS_EMULATION=y CONFIG_ARM64_SVE_EMULATION=y; do
+    grep -Fxq "$setting" "$out/.config" || { echo "Missing A20s GSI filesystem/ISA setting: $setting" >&2; exit 1; }
+  done
+fi
 for symbol in SECURITY_DEFEX UH UH_RKP UH_LKMAUTH RKP RKP_CFP RKP_KDP SECURITY_DSMS PROCA FIVE ALWAYS_ENFORCE; do
   if grep -Eq "^CONFIG_${symbol}=(y|m)$" "$out/.config"; then
     echo "Unexpected active CONFIG_$symbol" >&2
