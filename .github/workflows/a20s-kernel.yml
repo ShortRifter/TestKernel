@@ -269,12 +269,17 @@ jobs:
           grep -Fxq CONFIG_EROFS_FS_POSIX_ACL=y artifacts/kernel.config
           grep -Fxq CONFIG_EROFS_FS_SECURITY=y artifacts/kernel.config
           grep -Fxq CONFIG_EROFS_FS_ZIP=y artifacts/kernel.config
+          grep -Fxq CONFIG_EROFS_FS_CLUSTER_PAGE_LIMIT=8 artifacts/kernel.config
           grep -Fxq CONFIG_ARM64_MOPS_EMULATION=y artifacts/kernel.config
           grep -Fxq CONFIG_ARM64_SVE_EMULATION=y artifacts/kernel.config
           test -s out/fs/erofs/built-in.o
           test -s out/arch/arm64/kernel/mops_emu.o
           test -s out/arch/arm64/kernel/sve_emu.o
-          grep -Eq '[[:space:]]erofs_fs_type
+          "${CROSS_COMPILE}nm" out/vmlinux > "$RUNNER_TEMP/compatibility-symbols.txt"
+          for symbol in erofs_fs_type erofs_lz4_decompress_safe_partial mops_handler sve_emu_handler; do
+            grep -Eq "[[:space:]]$symbol$" "$RUNNER_TEMP/compatibility-symbols.txt" || { echo "Missing compatibility symbol: $symbol"; exit 1; }
+          done
+          printf '%s\\n' 'EROFS, MOPS and fixed-128-bit SVE/SVE2 subset linked; SME is not implemented. Runtime emulation and filesystem mounting require device tests.' > artifacts/erofs-isa-verification.txt
           sh -n artifacts/zram-writeback.sh
           for setting in CONFIG_ZRAM=y CONFIG_ZRAM_WRITEBACK=y CONFIG_ZRAM_WRITEBACK_MAX_MIB=3072; do
             grep -Fxq "$setting" artifacts/kernel.config
