@@ -1,48 +1,81 @@
-# Experimental EL0 ISA emulation
+# A20s EROFS and experimental EL0 ISA emulation
 
-A20s default config enables only CONFIG_ARM64_MOPS_EMULATION=y.
-SVE/SVE2 source is retained but disabled in the A20s build. MOPS runtime
-activation is enabled by default. Set a20s.mops=0 on the kernel command
-line to disable it for troubleshooting.
+The GSI profile builds three separate compatibility pieces. They are not
+interchangeable and none of the emulators advertises CPU feature bits.
+
+## EROFS (native filesystem support)
+
+EROFS is **not emulated**. This tree contains an in-kernel EROFS 1.0
+backport, wired through `fs/Kconfig` and `fs/Makefile`. The GSI profile
+builds it in with xattrs, SELinux security labels, POSIX ACLs and LZ4
+compression. `CONFIG_EROFS_FS_CLUSTER_PAGE_LIMIT=8` permits output
+clusters up to eight 4 KiB pages.
+
+This is a legacy EROFS implementation, not the current upstream filesystem
+driver. It supports 4 KiB physical blocks and the LZ4 decompressor present in
+this tree; it does not imply support for every newer EROFS incompat feature,
+compression algorithm, or image layout. In particular, do not assume LZMA or
+Zstandard-compressed EROFS images are supported. A successful kernel build
+only proves the driver links; mount and read tests against the exact Android
+`system.img` / `vendor.img` are still required.
 
 ## MOPS
-Ordinary CPYFP/CPYFM/CPYFE, CPYP/CPYM/CPYE and SETP/SETM/SETE, option B.
-CPYP selects reverse copying for overlapping ranges where the destination
-is higher than the source, and prepares end pointers without memory access.
-Each later trap copies at most one page with normal checked user accesses.
-All 108 non-MTE FEAT_MOPS instruction encodings are accepted: 48 CPYF,
-48 CPY and 12 SET. All hint variants use checked EL0 access; non-temporal
-cache policy is advisory. TBI0 is enabled on this A20s tree; tagged pointers
-are compared by canonical address and retain their tags in registers.
-SETG requires MTE and is not supported. Full architectural exception/restart
-and single-step behavior is not certified. Real EL0 fault/restart behavior
-needs hardware testing. Do not advertise HWCAP2_MOPS.
+
+The GSI profile compiles `CONFIG_ARM64_MOPS_EMULATION=y`. The handler is
+enabled at runtime by default; use `a20s.mops=0` on the kernel command line
+to disable it for troubleshooting.
+
+The implemented subset handles ordinary CPYFP/CPYFM/CPYFE, CPYP/CPYM/CPYE
+and SETP/SETM/SETE sequences (option B): 108 non-MTE encodings across the
+copy, move and fill families. CPYP selects reverse copying for overlapping
+ranges where the destination is higher than the source. Each later trap
+performs at most one page of checked user accesses and preserves progress on
+faults. Non-temporal hints do not alter cache policy. TBI0-tagged user
+pointers are compared by canonical address while their tags are retained in
+registers.
+
+SETG/MTE, complete architectural restart/single-step behavior, and
+hardware-delivered EL0 fault/restart behavior are not certified. The kernel
+does not advertise `HWCAP2_MOPS`.
 
 ## SVE/SVE2
-Fixed 128-bit vector length. Supported SVE: RDVL, ADDVL, ADDPL,
-unpredicated MOVPRFX, AND, ORR, EOR, BIC, ADD, SUB, MUL, DUP (scalar and immediate), INDEX (two signed immediates), REV,
-CNT/INC (ALL pattern), and whole-vector LDR/STR. Supported SVE2: EOR3,
-BCAX, BSL, and optional SHA3-family RAX1.
-At 128 bits the vector registers alias FPSIMD; existing per-task FPSIMD
-save/load and preemption protection maintain state. No predicate registers,
-FFR, predicated operations, predicated vector memory instructions, SVE prctl/signal
-or ptrace ABI, or SME. Unsupported encodings still result in SIGILL.
-No CPU capabilities are spoofed. This cannot be described as complete SVE.
 
-Host regression: bash scripts/a20s/test-mops-emu.sh.
-Host tests exercise actual handlers with mocked kernel interfaces; they do
-not validate real trap delivery or kernel/hardware behavior. Instruction
-encodings were checked with the AArch64 assembler. Sources:
-https://www.scs.stanford.edu/~zyedidia/arm64/cpyp.html
-https://www.scs.stanford.edu/~zyedidia/arm64/sveindex.html
-https://www.kernel.org/doc/html/latest/arch/arm64/sve.html
+The GSI profile compiles `CONFIG_ARM64_SVE_EMULATION=y`, but the handler is
+**off by default at runtime**. Enable this experimental path explicitly with
+`a20s.sve=1`; omit that parameter to keep normal SIGILL behavior.
 
-MOPS accepts TBI0 user pointer tags, signals invalid canonical addresses,
-and preserves the original tags. Forward accesses retain progress on faults. The disabled SVE handler still
-rejects tagged addresses. Whole-vector loads commit
-only after successful reads; stores preserve byte-wise fault behavior.
+The implementation is a fixed 128-bit subset backed by existing FPSIMD
+register state. It handles selected unpredicated SVE operations (including
+RDVL/ADDVL/ADDPL, basic integer lane arithmetic, DUP, INDEX, REV, CNT/INC,
+and whole-vector loads/stores) plus selected SVE2 operations (EOR3, BCAX and
+BSL). It is not full SVE or SVE2: predicate registers, FFR, predicated
+operations, predicated memory, scalable vector lengths, the SVE signal/ptrace
+ABI and streaming mode are not implemented. Unsupported instructions still
+raise SIGILL. The kernel does not advertise SVE or SVE2 HWCAP bits.
 
-A20s-specific additions: DUP uses SP/WSP for register encoding 31, not zero.
-INDEX immediate operands are sign-extended and each lane wraps to its element
-width. The byte-sized shifted DUP encoding is rejected. New opcode fixtures
-were independently assembled with Clang 17. Predicate and SME state are unchanged.
+## SME
+
+SME is **not implemented** in this kernel. There is no SME instruction
+emulator, streaming-mode state, ZA matrix storage, context-switch handling,
+or SME signal/ptrace ABI. A flag alone cannot provide this: Linux tracks
+streaming mode, ZA state and streaming vector length per thread. Do not add
+`HWCAP2_SME` or claim SME support. The A20s Cortex-A53-class CPU implements
+Armv8-A; it does not supply native SVE/SME hardware.
+
+## Regression and verification
+
+Run the host-side emulator regression suite with:
+
+```sh
+bash scripts/a20s/test-mops-emu.sh
+```
+
+The test compiles the real handlers against mocked kernel interfaces and
+covers the encoded instruction subsets, arithmetic, overlap, pointer tags,
+fault/retry paths and mode guards. It is not a substitute for a kernel build,
+real EL0 undefined-instruction delivery, filesystem mount/read testing, or
+physical-device validation.
+
+The exact implementation scope is intentionally narrower than the
+architectural feature names. Do not infer Android compatibility for arbitrary
+SVE/SME/MOPS binaries from these tests.
