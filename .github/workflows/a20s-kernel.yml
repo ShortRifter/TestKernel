@@ -53,6 +53,7 @@ on:
       - 'scripts/a20s/modern-abi-smoke.c'
       - 'build_kernel.sh'
       - 'scripts/a20s/build-pronto-module.sh'
+      - 'scripts/a20s/check-vendor-module-abi.py'
       - 'init/Kconfig'
       - 'scripts/a20s/check-cg-skb-socket-lookup.py'
       - 'scripts/a20s/bpf-smoke.c'
@@ -181,6 +182,21 @@ jobs:
           test -s out/a20s-pronto/pronto_wlan.ko
           test -s out/a20s-pronto/module-info.txt
           test -s out/a20s-pronto/module-layout-crc.txt
+      - name: Check out A20s vendor modules for ABI audit
+        uses: actions/checkout@v4
+        with:
+          repository: RectifyData/vendor_samsung_a20s
+          ref: main
+          path: vendor-a20s
+          persist-credentials: false
+      - name: Audit vendor audio and WLAN module ABI
+        run: |
+          python3 scripts/a20s/check-vendor-module-abi.py \
+            --symvers out/Module.symvers \
+            --kernel-release out/include/config/kernel.release \
+            --modules vendor-a20s/lib/modules \
+            --load-list vendor-a20s/lib/modules/modules.load \
+            --output out/vendor-module-abi.json
       - name: Verify A20s WCNSS platform driver is linked
         run: |
           set -euo pipefail
@@ -260,6 +276,8 @@ jobs:
           done
           printf '%s\n' "ZRAM writeback linked; backing capacity cap: 3072 MiB; physical backing storage and runtime untested." > artifacts/zram-verification.txt
           cp out/kernel-capabilities.json artifacts/kernel-capabilities.json
+          cp out/vendor-module-abi.json artifacts/vendor-module-abi.json
+          cp scripts/a20s/check-vendor-module-abi.py artifacts/check-vendor-module-abi.py
           cp scripts/a20s/collect-boot-evidence.sh scripts/a20s/BOOT-EVIDENCE.md artifacts/
           bash -n artifacts/collect-boot-evidence.sh
           printf '%s\n' "$GITHUB_SHA" > artifacts/source-commit.txt
