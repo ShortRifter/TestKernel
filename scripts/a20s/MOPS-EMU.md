@@ -40,9 +40,11 @@ does not advertise `HWCAP2_MOPS`.
 
 ## SVE/SVE2
 
-The GSI profile compiles `CONFIG_ARM64_SVE_EMULATION=y`, but the handler is
-**off by default at runtime**. Enable this experimental path explicitly with
-`a20s.sve=1`; omit that parameter to keep normal SIGILL behavior.
+The GSI profile compiles `CONFIG_ARM64_SVE_EMULATION=y` and registers the
+experimental handler by default at runtime. Disable it with `a20s.sve=0`
+for troubleshooting; omitting the parameter leaves the subset enabled.
+The kernel still advertises no SVE/SVE2 HWCAP bits, and unsupported SVE
+instructions continue to raise SIGILL.
 
 The implementation is a fixed 128-bit subset backed by existing FPSIMD
 register state. It handles selected unpredicated SVE operations (including
