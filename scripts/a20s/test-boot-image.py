@@ -3,8 +3,8 @@
 
 import gzip
 import importlib.util
-import unittest
 import struct
+import unittest
 from pathlib import Path
 
 SCRIPT = Path(__file__).with_name("make-boot-image.py")
@@ -16,10 +16,10 @@ SPEC.loader.exec_module(MODULE)
 
 
 def make_test_dtb():
-    compatible = b"qcom,sdm450\\x00"
-    strings = b"compatible\\x00"
+    compatible = b"qcom,sdm450\x00"
+    strings = b"compatible\x00"
     structure = (
-        struct.pack(">I", 1) + b"\\x00\\x00\\x00\\x00"
+        struct.pack(">I", 1) + b"\x00\x00\x00\x00"
         + struct.pack(">III", 3, len(compatible), 0) + compatible
         + bytes((-len(compatible)) % 4)
         + struct.pack(">II", 2, 9)
