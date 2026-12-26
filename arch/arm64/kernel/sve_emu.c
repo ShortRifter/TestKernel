@@ -283,7 +283,11 @@ static struct undef_hook sve_emu_hooks[] = {
 	SVE_HOOK(0xff30ffe0U, 0x0430e3e0U),
 };
 
-static bool sve_emu_enabled;
+/* Only compiled in the explicit A20s GSI profile. Keep the subset enabled
+ * by default like MOPS; a20s.sve=0 is the recovery/diagnostic opt-out.
+ * No SVE/SVE2 HWCAP is advertised, so normal runtime dispatch stays scalar.
+ */
+static bool sve_emu_enabled = true;
 static int __init sve_emu_setup(char *arg)
 {
 	return arg ? kstrtobool(arg, &sve_emu_enabled) : -EINVAL;
