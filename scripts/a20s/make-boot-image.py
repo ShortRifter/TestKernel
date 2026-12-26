@@ -30,6 +30,7 @@ PARTITION_SIZE = 64 * 1024 * 1024
 BOOT_BASE = 0x80000000
 KERNEL_OFFSET = 0x00008000
 TAGS_OFFSET = 0x01E00000
+RAMDISK_OFFSET = 0x02000000
 HEADER_VERSION = 1
 HEADER_V1_SIZE = 1648
 BOARD_NAME = b"SRPSF13B002"
@@ -73,7 +74,7 @@ def make_header(kernel: bytes) -> bytes:
         BOOT_MAGIC,
         len(kernel),
         BOOT_BASE + KERNEL_OFFSET,
-        0, 0, 0, 0,  # Empty ramdisk and second stage
+        0, BOOT_BASE + RAMDISK_OFFSET, 0, 0,  # Empty ramdisk and second stage
         BOOT_BASE + TAGS_OFFSET,
         PAGE_SIZE,
         HEADER_VERSION,
@@ -113,8 +114,8 @@ def validate_appended_dtb(kernel: bytes) -> str:
     (fdt_magic, total, off_struct, off_strings, off_reserve,
      version, last_compatible, _boot_cpuid, size_strings,
      size_struct) = struct.unpack_from(">10I", dtb, 0)
-    if fdt_magic != 0xD00DFEED or total < 40 or total > len(dtb):
-        raise ValueError("appended DTB has invalid FDT magic or total size")
+    if fdt_magic != 0xD00DFEED or total < 40 or total != len(dtb):
+        raise ValueError("appended payload must contain exactly one complete FDT/DTB")
     if version < 16 or last_compatible > version:
         raise ValueError("unsupported FDT version")
     if (off_struct < 40 or off_strings < 40 or off_reserve < 40
@@ -126,6 +127,10 @@ def validate_appended_dtb(kernel: bytes) -> str:
     pos = 0
     depth = -1
     compatible = None
+    board_id = None
+    symbols_depth = None
+    symbols_seen = False
+    symbols_empty = True
     while pos + 4 <= len(structure):
         token = struct.unpack_from(">I", structure, pos)[0]
         pos += 4
@@ -133,9 +138,17 @@ def validate_appended_dtb(kernel: bytes) -> str:
             end = structure.find(b"\x00", pos)
             if end < 0:
                 raise ValueError("malformed FDT node name")
+            node_name = structure[pos:end].decode("ascii", "replace")
             pos = (end + 4) & ~3
             depth += 1
+            if depth == 1 and node_name == "__symbols__":
+                symbols_seen = True
+                symbols_depth = depth
+            elif symbols_depth is not None and depth > symbols_depth:
+                symbols_empty = False
         elif token == 2:
+            if depth == symbols_depth:
+                symbols_depth = None
             depth -= 1
         elif token == 3:
             if pos + 8 > len(structure):
@@ -152,6 +165,12 @@ def validate_appended_dtb(kernel: bytes) -> str:
             if depth == 0 and name == b"compatible":
                 compatible = tuple(x.decode("ascii", "replace")
                                    for x in value.rstrip(b"\x00").split(b"\x00"))
+            elif depth == 0 and name == b"qcom,board-id":
+                if length != 8:
+                    raise ValueError("A20s qcom,board-id must contain two cells")
+                board_id = struct.unpack(">II", value)
+            elif symbols_depth is not None and depth >= symbols_depth:
+                symbols_empty = False
             pos = (pos + length + 3) & ~3
         elif token == 4:
             continue
@@ -167,6 +186,10 @@ def validate_appended_dtb(kernel: bytes) -> str:
     if "qcom,sdm450" not in compatible:
         raise ValueError("Samsung Galaxy A20s DTB is missing the qcom,sdm450 SoC compatible: "
                          + ", ".join(compatible))
+    if board_id != (8, 0):
+        raise ValueError(f"Samsung Galaxy A20s DTB must have qcom,board-id <8 0>, got {board_id!r}")
+    if not symbols_seen or not symbols_empty:
+        raise ValueError("Samsung bootloader requires an empty root __symbols__ node")
     return ", ".join(compatible)
 
 
@@ -243,7 +266,7 @@ def verify_boot_image(image: bytes, kernel: bytes) -> dict[str, object]:
         "kernel_size": len(kernel),
         "kernel_addr": BOOT_BASE + KERNEL_OFFSET,
         "ramdisk_size": 0,
-        "ramdisk_addr": 0,
+        "ramdisk_addr": BOOT_BASE + RAMDISK_OFFSET,
         "second_size": 0,
         "second_addr": 0,
         "tags_addr": BOOT_BASE + TAGS_OFFSET,
