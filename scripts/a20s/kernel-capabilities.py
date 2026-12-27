@@ -18,7 +18,7 @@ def enabled(symbol):
 
 
 def config_int(symbol, default=0):
-    match = re.search(r"^CONFIG_" + re.escape(symbol) + r"=(\\d+)$", CONFIG, re.M)
+    match = re.search(r"^CONFIG_" + re.escape(symbol) + r"=(\d+)$", CONFIG, re.M)
     return int(match.group(1)) if match else default
 
 
@@ -26,7 +26,7 @@ bpf = source("include/uapi/linux/bpf.h")
 binder = source("include/uapi/linux/android/binder.h")
 version = source("Makefile")
 kernel_version = ".".join(
-    re.search(r"^" + key + r"\\s*=\\s*(\\d+)", version, re.M).group(1)
+    re.search(r"^" + key + r"\s*=\s*(\d+)", version, re.M).group(1)
     for key in ("VERSION", "PATCHLEVEL", "SUBLEVEL")
 )
 
@@ -114,11 +114,11 @@ report = {
         "hwcap_spoofed": False,
     },
     "bpf_uapi_tokens": {
-        symbol: bool(re.search(r"\\b" + symbol + r"\\b", bpf))
+        symbol: bool(re.search(r"\b" + symbol + r"\b", bpf))
         for symbol in bpf_symbols
     },
     "binder_uapi_tokens": {
-        symbol: bool(re.search(r"\\b" + symbol + r"\\b", binder))
+        symbol: bool(re.search(r"\b" + symbol + r"\b", binder))
         for symbol in binder_symbols
     },
     "android_visible_release": (
@@ -129,7 +129,7 @@ report = {
     ),
     "modern_syscall_table_tokens": {
         name: bool(re.search(
-            r"^#define __NR_" + name + r"\\s+\\d+",
+            r"^#define __NR_" + name + r"\s+\d+",
             source("include/uapi/asm-generic/unistd.h"),
             re.M,
         ))
@@ -147,5 +147,5 @@ report = {
         "behavior. Host emulator tests do not certify EL0 trap/restart behavior."
     ),
 }
-Path(sys.argv[2]).write_text(json.dumps(report, indent=2) + "\\n")
+Path(sys.argv[2]).write_text(json.dumps(report, indent=2) + "\n")
 print(json.dumps(report, indent=2))
