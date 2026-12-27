@@ -21,9 +21,10 @@ only proves the driver links; mount and read tests against the exact Android
 
 ## MOPS
 
-The GSI profile compiles `CONFIG_ARM64_MOPS_EMULATION=y`. The handler is
-enabled at runtime by default; use `a20s.mops=0` on the kernel command line
-to disable it for troubleshooting.
+The normal GSI profile leaves `CONFIG_ARM64_MOPS_EMULATION` unset. For a
+separate experimental build, enable the Kconfig option and pass
+`a20s.mops=1` on the kernel command line. The handler is runtime-disabled by
+default; do not enable it for daily use until real EL0 fault/restart tests pass.
 
 The implemented subset handles ordinary CPYFP/CPYFM/CPYFE, CPYP/CPYM/CPYE
 and SETP/SETM/SETE sequences (option B): 108 non-MTE encodings across the
@@ -40,9 +41,10 @@ does not advertise `HWCAP2_MOPS`.
 
 ## SVE/SVE2
 
-The GSI profile compiles `CONFIG_ARM64_SVE_EMULATION=y` and registers the
-experimental handler by default at runtime. Disable it with `a20s.sve=0`
-for troubleshooting; omitting the parameter leaves the subset enabled.
+The normal GSI profile leaves `CONFIG_ARM64_SVE_EMULATION` unset. For a
+separate experimental build, enable the Kconfig option and pass
+`a20s.sve=1` on the kernel command line. The handler is runtime-disabled by
+default; do not enable it for daily use until real EL0 and FPSIMD context tests pass.
 The kernel still advertises no SVE/SVE2 HWCAP bits, and unsupported SVE
 instructions continue to raise SIGILL.
 
