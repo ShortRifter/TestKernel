@@ -258,18 +258,19 @@ jobs:
           printf '%s\n' 'Scalar LSE/RCpc translator linked; smoke executable assembled, runtime untested.' >> artifacts/isa-verification.txt
           cp scripts/a20s/ISA-TRANSLATION.md artifacts/
           cp scripts/a20s/bpf-smoke.c artifacts/
-          # EROFS is native filesystem support; MOPS/SVE are restricted EL0 translators.
-          for setting in CONFIG_EROFS_FS=y CONFIG_EROFS_FS_XATTR=y CONFIG_EROFS_FS_POSIX_ACL=y CONFIG_EROFS_FS_SECURITY=y CONFIG_EROFS_FS_ZIP=y CONFIG_EROFS_FS_CLUSTER_PAGE_LIMIT=8 CONFIG_ARM64_MOPS_EMULATION=y CONFIG_ARM64_SVE_EMULATION=y; do
+          # EROFS is native filesystem support. Experimental ISA translators stay opt-in.
+          for setting in CONFIG_EROFS_FS=y CONFIG_EROFS_FS_XATTR=y CONFIG_EROFS_FS_POSIX_ACL=y CONFIG_EROFS_FS_SECURITY=y CONFIG_EROFS_FS_ZIP=y CONFIG_EROFS_FS_CLUSTER_PAGE_LIMIT=8; do
             grep -Fxq "$setting" artifacts/kernel.config || { echo "Missing compatibility setting: $setting"; exit 1; }
           done
+          for setting in '# CONFIG_ARM64_MOPS_EMULATION is not set' '# CONFIG_ARM64_SVE_EMULATION is not set'; do
+            grep -Fxq "$setting" artifacts/kernel.config || { echo "Experimental ISA emulator unexpectedly enabled: $setting"; exit 1; }
+          done
           test -s out/fs/erofs/built-in.o
-          test -s out/arch/arm64/kernel/mops_emu.o
-          test -s out/arch/arm64/kernel/sve_emu.o
           "${CROSS_COMPILE}nm" out/vmlinux > "$RUNNER_TEMP/compatibility-symbols.txt"
-          for symbol in erofs_fs_type erofs_lz4_decompress_safe_partial mops_handler sve_emu_handler; do
+          for symbol in erofs_fs_type erofs_lz4_decompress_safe_partial; do
             grep -Eq "[[:space:]]$symbol$" "$RUNNER_TEMP/compatibility-symbols.txt" || { echo "Missing compatibility symbol: $symbol"; exit 1; }
           done
-          printf '%s\n' 'EROFS, MOPS and fixed-128-bit SVE/SVE2 subset linked; SME is not implemented. Runtime emulation and filesystem mounting require device tests.' > artifacts/erofs-isa-verification.txt
+          printf '%s\\n' 'EROFS linked. MOPS and fixed-128-bit SVE/SVE2 emulators are build-time/runtime opt-in only; SME is not implemented. Runtime emulation and filesystem mounting require device tests.' > artifacts/erofs-isa-verification.txt
           sh -n artifacts/zram-writeback.sh
           for setting in CONFIG_ZRAM=y CONFIG_ZRAM_WRITEBACK=y CONFIG_ZRAM_WRITEBACK_MAX_MIB=3072; do
             grep -Fxq "$setting" artifacts/kernel.config
