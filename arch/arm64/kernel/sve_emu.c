@@ -283,6 +283,9 @@ static struct undef_hook sve_emu_hooks[] = {
 	SVE_HOOK(0xff30ffe0U, 0x0430e3e0U),
 };
 
+/* Only compiled when explicitly selected. Runtime opt-in is required with
+ * a20s.sve=1; no SVE/SVE2 HWCAP is advertised.
+ */
 static bool sve_emu_enabled;
 static int __init sve_emu_setup(char *arg)
 {

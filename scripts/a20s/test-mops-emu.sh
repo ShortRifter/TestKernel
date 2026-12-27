@@ -180,8 +180,13 @@ static void sve_cases(void){
   r.pstate=PSR_MODE32_BIT;assert(sve_emu_handler(&r,0x04bf5020)==1);
   r.pstate=1;assert(sve_emu_handler(&r,0x04bf5020)==1);r.pstate=0;
   fs=0;assert(sve_emu_handler(&r,0x04bf5020)==1);fs=USER_DS;
-  unsigned old=registered;assert(!sve_emu_init()&&registered==old);
-  assert(sve_emu_setup(NULL)==-EINVAL);assert(!sve_emu_setup("1"));assert(!sve_emu_init()&&registered==old+23);
+  assert(sve_emu_enabled);
+  assert(!sve_emu_setup("0")&&!sve_emu_enabled);
+  unsigned old=registered;
+  assert(!sve_emu_init()&&registered==old);
+  assert(sve_emu_setup(NULL)==-EINVAL);
+  assert(!sve_emu_setup("1")&&sve_emu_enabled);
+  assert(!sve_emu_init()&&registered==old+23);
 }
 int main(void){
   unsigned long lens[]={0,1,4095,4096,4097,8192,8199};
