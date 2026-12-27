@@ -1030,12 +1030,14 @@ config ARM64_LEGACY_ISA_EMULATION
 	  advertised. Disable with a20s.isa=0. Runtime validation required.
 
 config ARM64_MOPS_EMULATION
-	bool "Experimental userspace MOPS forward-copy/fill emulation"
+	bool "Experimental userspace MOPS copy/move/fill emulation"
 	default n
 	help
-	  Compile a restricted undefined-instruction emulator for ordinary
-	  AArch64 CPYF and SET instructions. Requires a20s.mops=1 at boot.
-	  Does not advertise CPU features or support the full MOPS ISA.
+	  Compile the restricted undefined-instruction emulator for ordinary
+	  AArch64 CPY, CPYF and SET instruction sequences. In the A20s GSI
+	  profile the handler is enabled by default at runtime; use
+	  a20s.mops=0 to disable it for troubleshooting. This does not
+	  advertise MOPS CPU features or implement the full MOPS ISA.
 
 config ARM64_SVE_EMULATION
 	bool "Experimental fixed-128-bit userspace SVE/SVE2 subset"
