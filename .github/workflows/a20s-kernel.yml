@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [a20s-modern-backports]
   push:
-    branches: [a20s-modern-backports]
+    branches: [a20s-modern-backports, gsi-compatibility-audio-hardening]
     paths:
       - 'drivers/android/**'
       - 'drivers/input/misc/abov_sar*.c'
