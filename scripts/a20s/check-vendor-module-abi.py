@@ -93,7 +93,7 @@ def main():
         mismatches = []
         external = []
         for line in versions.stdout.splitlines():
-            match = re.match(r"\\s*(0x[0-9a-fA-F]+)\\s+(\\S+)", line)
+            match = re.match(r"\s*(0x[0-9a-fA-F]+)\s+(\\S+)", line)
             if not match:
                 continue
             crc, symbol = match.group(1).lower(), match.group(2)
@@ -114,7 +114,7 @@ def main():
         report["modules_checked"] += 1
         report["modules"].append(item)
 
-    pathlib.Path(args.output).write_text(json.dumps(report, indent=2) + "\\n")
+    pathlib.Path(args.output).write_text(json.dumps(report, indent=2) + "\n")
     print(json.dumps(report["summary"], sort_keys=True))
     print("Detailed vendor module ABI report:", args.output)
 
