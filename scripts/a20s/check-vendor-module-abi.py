@@ -93,7 +93,7 @@ def main():
         mismatches = []
         external = []
         for line in versions.stdout.splitlines():
-            match = re.match(r"\s*(0x[0-9a-fA-F]+)\s+(\\S+)", line)
+            match = re.match(r"\s*(0x[0-9a-fA-F]+)\s+(\S+)", line)
             if not match:
                 continue
             crc, symbol = match.group(1).lower(), match.group(2)
