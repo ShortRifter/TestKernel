@@ -113,6 +113,7 @@ jobs:
               if 'run' in step:
                   subprocess.run(['bash', '-n'], input=step['run'], text=True, check=True)
           subprocess.run(['python3', '-m', 'py_compile', 'scripts/a20s/check-vendor-module-abi.py'], check=True)
+          subprocess.run(['python3', 'scripts/a20s/test-vendor-module-abi.py'], check=True)
           PY
       - name: Fetch Android arm64 GCC 4.9
         run: |
