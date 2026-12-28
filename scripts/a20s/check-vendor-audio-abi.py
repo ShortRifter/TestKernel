@@ -144,7 +144,7 @@ def main() -> int:
 
     kernel_symbols = parse_symvers(args.module_symvers)
     release = args.kernel_release.read_text().strip()
-    all_modules = sorted(args.modules_dir.glob("*.ko"))
+    all_modules = sorted(module for module in args.modules_dir.glob("*.ko") if module.is_file())
     modules = [module for module in all_modules if module.name.startswith("audio_")]
     if not modules:
         raise ValueError(f"no audio_*.ko modules found in {args.modules_dir}")
