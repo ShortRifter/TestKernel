@@ -505,9 +505,21 @@ config UPROBE_EVENT
 	  This option is required if you plan to use perf-probe subcommand
 	  of perf tools on user space applications.
 
+# Keep the Samsung A20s proprietary audio modules loadable when the
+# modern BPF tracing backport would otherwise alter struct module's ABI.
+config A20S_AUDIO_ABI_COMPAT
+	bool "Preserve Samsung A20s stock audio module ABI"
+	depends on ARM64 && MODULES
+	default n
+	help
+	  Disable BPF event attachment bookkeeping in struct module so
+	  proprietary A20s audio modules retain their stock module_layout CRC.
+	  Core BPF networking, cgroup hooks and BPF syscall support remain enabled.
+
 config BPF_EVENTS
 	depends on BPF_SYSCALL
 	depends on (KPROBE_EVENT || UPROBE_EVENT) && PERF_EVENTS
+	depends on !A20S_AUDIO_ABI_COMPAT
 	bool
 	default y
 	help
