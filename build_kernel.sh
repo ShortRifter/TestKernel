@@ -69,8 +69,11 @@ case "${AUDIO_ABI_COMPAT:-0}" in
      sed -i '/^CONFIG_BPF_EVENTS=/d; /^# CONFIG_BPF_EVENTS is not set$/d' "$out/.config"
      make "${args[@]}" olddefconfig
      grep -Fxq CONFIG_A20S_AUDIO_ABI_COMPAT=y "$out/.config"
-     grep -E '^(CONFIG_(A20S_AUDIO_ABI_COMPAT|BPF_EVENTS)=|# CONFIG_BPF_EVENTS is not set)' "$out/.config"
-     grep -Fxq '# CONFIG_BPF_EVENTS is not set' "$out/.config" ;;
+     grep -E '^(CONFIG_(A20S_AUDIO_ABI_COMPAT|BPF_EVENTS)=|# CONFIG_BPF_EVENTS is not set)' "$out/.config" || true
+     if grep -Fxq CONFIG_BPF_EVENTS=y "$out/.config"; then
+       echo "A20S_AUDIO_ABI_COMPAT failed to disable BPF_EVENTS" >&2
+       exit 1
+     fi ;;
   0) scripts/config --file "$out/.config" -d A20S_AUDIO_ABI_COMPAT
      make "${args[@]}" olddefconfig ;;
   *) echo "AUDIO_ABI_COMPAT must be 0 or 1" >&2; exit 2 ;;
