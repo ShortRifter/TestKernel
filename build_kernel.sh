@@ -63,7 +63,7 @@ make "${args[@]}" olddefconfig
 # only BPF event attachment bookkeeping; core networking BPF and probe events
 # remain enabled.
 case "${AUDIO_ABI_COMPAT:-0}" in
-  1) scripts/config --file "$out/.config" -e A20S_AUDIO_ABI_COMPAT
+  1) scripts/config --file "$out/.config" -e A20S_AUDIO_ABI_COMPAT -d BPF_EVENTS
      make "${args[@]}" olddefconfig
      grep -Fxq CONFIG_A20S_AUDIO_ABI_COMPAT=y "$out/.config"
      grep -Fxq '# CONFIG_BPF_EVENTS is not set' "$out/.config" ;;
