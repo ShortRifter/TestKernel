@@ -54,6 +54,19 @@ case "${ANDROID_510_COMPAT:-0}" in
   *) echo "ANDROID_510_COMPAT must be 0 or 1" >&2; exit 2 ;;
 esac
 make "${args[@]}" olddefconfig
+
+# Experimental audio ABI profile: CONFIG_BPF_EVENTS adds fields to struct
+# module on this backport branch, changing module_layout CRCs expected by
+# Samsung's stock audio .ko files. Keep networking BPF enabled, but omit the
+# module-layout-changing BPF event extension for this compatibility test.
+case "${AUDIO_ABI_COMPAT:-0}" in
+  1) scripts/config --file "$out/.config" -d BPF_EVENTS
+     make "${args[@]}" olddefconfig
+     grep -Fxq '# CONFIG_BPF_EVENTS is not set' "$out/.config" ;;
+  0) ;;
+  *) echo "AUDIO_ABI_COMPAT must be 0 or 1" >&2; exit 2 ;;
+esac
+
 if [[ "${ANDROID_510_COMPAT:-0}" == 1 ]]; then
   grep -Fxq CONFIG_A20S_ANDROID_510_UTS_COMPAT=y "$out/.config"
   spoofed="$(sed -n 's/^CONFIG_A20S_ANDROID_510_UTS_RELEASE="\(.*\)"$/\1/p' "$out/.config")"
@@ -90,6 +103,7 @@ if [[ "${GSI_PROFILE:-1}" == 1 ]]; then
   done
 fi
 for symbol in MODVERSIONS SECURITY_SELINUX SECURITY_SELINUX_DEVELOP BLK_CGROUP CFQ_GROUP_IOSCHED BLK_DEV_THROTTLING OVERLAY_FS TMPFS TMPFS_POSIX_ACL TMPFS_XATTR BPF BPF_SYSCALL BPF_JIT CGROUP_BPF NETFILTER_XT_MATCH_BPF NET_CLS_BPF NET_ACT_BPF XDP_SOCKETS LWTUNNEL LWTUNNEL_BPF BPF_STREAM_PARSER NET_SOCK_MSG KPROBES KPROBE_EVENT PROBE_EVENTS BPF_EVENTS ANDROID_BINDER_IPC ASHMEM PSI MEMCG CGROUPS CGROUP_PIDS SECCOMP SECCOMP_FILTER EXT4_FS EXT4_FS_SECURITY EXT4_FS_POSIX_ACL FS_ENCRYPTION DM_CRYPT ION ION_MSM SYNC_FILE USB_CONFIGFS USB_CONFIGFS_F_FS USB_CONFIGFS_F_MTP USB_CONFIGFS_F_PTP COMPAT; do
+  if [[ "${AUDIO_ABI_COMPAT:-0}" == 1 && "$symbol" == BPF_EVENTS ]]; then continue; fi
   if [[ "${GSI_PROFILE:-1}" == 0 && "$symbol" == CGROUP_PIDS ]]; then continue; fi
   grep -Fxq "CONFIG_$symbol=y" "$out/.config" || { echo "Missing CONFIG_$symbol" >&2; exit 1; }
 done
