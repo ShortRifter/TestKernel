@@ -65,6 +65,7 @@ make "${args[@]}" olddefconfig
 case "${AUDIO_ABI_COMPAT:-0}" in
   1) scripts/config --file "$out/.config" -d KPROBE_EVENT -d UPROBE_EVENT
      make "${args[@]}" olddefconfig
+     grep -E '^(CONFIG_(KPROBES|KPROBE_EVENT|UPROBE_EVENT|PROBE_EVENTS|BPF_EVENTS)=|# CONFIG_(KPROBES|KPROBE_EVENT|UPROBE_EVENT|PROBE_EVENTS|BPF_EVENTS) is not set)' "$out/.config" || true
      grep -Fxq '# CONFIG_BPF_EVENTS is not set' "$out/.config" ;;
   0) ;;
   *) echo "AUDIO_ABI_COMPAT must be 0 or 1" >&2; exit 2 ;;
