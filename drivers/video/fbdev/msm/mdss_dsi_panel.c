@@ -728,16 +728,33 @@ int mdss_dsi_ft_panel_reset(struct mdss_panel_data *pdata, int enable)
 	if (!gpio_is_valid(ctrl_pdata->wt_tp_rst_gpio)) {
 		pr_debug("%s:%d, tp reset line not configured\n",
 			   __func__, __LINE__);
+		/*
+		 * The display reset GPIO may still be owned from a successful
+		 * enable. Release it on disable even if the touch reset GPIO is
+		 * absent on this panel revision.
+		 */
+		if (!enable && ctrl_pdata->ft_panel_reset_gpio_requested) {
+			gpio_free(ctrl_pdata->rst_gpio);
+			ctrl_pdata->ft_panel_reset_gpio_requested = false;
+		}
 		return 0;
 	}
 
 	if (enable) {
-		rc = gpio_request(ctrl_pdata->rst_gpio, "disp_rst_n");
-		if (rc) {
-			pr_err("request reset gpio failed, rc=%d\n", rc);
-			return rc;
+		/*
+		 * LP11 initialisation and the panel power-on path can both call
+		 * this reset helper during one resume. Keep the display reset
+		 * request idempotent across those callbacks.
+		 */
+		if (!ctrl_pdata->ft_panel_reset_gpio_requested) {
+			rc = gpio_request(ctrl_pdata->rst_gpio, "disp_rst_n");
+			if (rc) {
+				pr_err("request reset gpio failed, rc=%d\n", rc);
+				return rc;
+			}
+			ctrl_pdata->ft_panel_reset_gpio_requested = true;
+			rst_gpio_requested = true;
 		}
-		rst_gpio_requested = true;
 
 		if (!pinfo->cont_splash_enabled) {
 			rc = gpio_request(ctrl_pdata->wt_tp_rst_gpio,
@@ -789,14 +806,16 @@ int mdss_dsi_ft_panel_reset(struct mdss_panel_data *pdata, int enable)
 
 enable_error:
 		/*
-		 * A failed shared touch/display reset must not leave either GPIO
-		 * owned. A leaked rst_gpio makes the next DSI resume fail with
-		 * -EBUSY before the panel can be initialized.
+		 * Release resources acquired by this callback. If the display
+		 * reset GPIO was already owned by an earlier successful callback,
+		 * leave that ownership intact for the next resume attempt.
 		 */
 		if (tp_rst_gpio_requested)
 			gpio_free(ctrl_pdata->wt_tp_rst_gpio);
-		if (rst_gpio_requested)
+		if (rst_gpio_requested) {
 			gpio_free(ctrl_pdata->rst_gpio);
+			ctrl_pdata->ft_panel_reset_gpio_requested = false;
+		}
 		return rc;
 	}
 
@@ -820,13 +839,19 @@ enable_error:
 
 	gpio_free(ctrl_pdata->wt_tp_rst_gpio);
 	tp_rst_gpio_requested = false;
-	gpio_free(ctrl_pdata->rst_gpio);
+	if (ctrl_pdata->ft_panel_reset_gpio_requested) {
+		gpio_free(ctrl_pdata->rst_gpio);
+		ctrl_pdata->ft_panel_reset_gpio_requested = false;
+	}
 	return 0;
 
 disable_error:
 	if (tp_rst_gpio_requested)
 		gpio_free(ctrl_pdata->wt_tp_rst_gpio);
-	gpio_free(ctrl_pdata->rst_gpio);
+	if (ctrl_pdata->ft_panel_reset_gpio_requested) {
+		gpio_free(ctrl_pdata->rst_gpio);
+		ctrl_pdata->ft_panel_reset_gpio_requested = false;
+	}
 	return rc;
 }
 //-bug 600732, wangcong.wt, modify, 2020/11/11, Modify ft8006p tianma timming sequence
