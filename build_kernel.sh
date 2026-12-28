@@ -1,5 +1,7 @@
 #!/bin/bash
 set -euo pipefail
+
+if [[ "${AUDIO_ABI_COMPAT:-0}" == 1 ]]; then set -x; fi
 cd "$(dirname "$0")"
 root="$PWD"
 check_only=0
