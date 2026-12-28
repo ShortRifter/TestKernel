@@ -139,14 +139,20 @@ def main() -> int:
 
     kernel_symbols = parse_symvers(args.module_symvers)
     release = args.kernel_release.read_text().strip()
-    modules = sorted(args.modules_dir.glob("audio_*.ko"))
+    all_modules = sorted(args.modules_dir.glob("*.ko"))
+    modules = [module for module in all_modules if module.name.startswith("audio_")]
     if not modules:
         raise ValueError(f"no audio_*.ko modules found in {args.modules_dir}")
 
+    # Audio may import symbols from another vendor module. Collect exports
+    # from the whole vendor module directory, but CRC-audit the audio stack.
     parsed: dict[pathlib.Path, tuple[str, dict[str, int], set[str]]] = {}
     vendor_exports: set[str] = set()
-    for module in modules:
+    for module in all_modules:
         sections = read_sections(module)
+        vendor_exports.update(parse_exports(sections))
+        if module not in modules:
+            continue
         vermagic = parse_vermagic(module, sections)
         if vermagic.split()[0] != release:
             raise ValueError(
@@ -156,9 +162,7 @@ def main() -> int:
         if "modversions" not in vermagic.split():
             raise ValueError(f"{module.name}: vermagic does not enable modversions")
         versions = parse_versions(module, sections)
-        exports = parse_exports(sections)
-        parsed[module] = (vermagic, versions, exports)
-        vendor_exports.update(exports)
+        parsed[module] = (vermagic, versions, parse_exports(sections))
 
     mismatches: list[str] = []
     missing: list[str] = []
