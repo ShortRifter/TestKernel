@@ -51,7 +51,7 @@ def read_sections(path: pathlib.Path) -> dict[str, bytes]:
 
     sections: dict[str, bytes] = {}
     for index in range(shnum):
-        name_off, _, offset, size = section_header(index)
+        name_off, section_type, offset, size = section_header(index)
         if name_off >= len(names):
             continue
         end = names.find(b"\0", name_off)
@@ -60,9 +60,14 @@ def read_sections(path: pathlib.Path) -> dict[str, bytes]:
         name = names[name_off:end].decode("ascii", "replace")
         if not name:
             continue
-        payload = data[offset : offset + size]
-        if len(payload) != size:
-            raise ValueError(f"{path}: truncated section {name}")
+        # SHT_NOBITS sections (notably .bss) occupy memory but have no
+        # corresponding bytes in the module file.
+        if section_type == 8:
+            payload = b""
+        else:
+            payload = data[offset : offset + size]
+            if len(payload) != size:
+                raise ValueError(f"{path}: truncated section {name}")
         sections[name] = payload
     return sections
 
