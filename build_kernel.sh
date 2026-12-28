@@ -63,9 +63,13 @@ make "${args[@]}" olddefconfig
 # only BPF event attachment bookkeeping; core networking BPF and probe events
 # remain enabled.
 case "${AUDIO_ABI_COMPAT:-0}" in
-  1) scripts/config --file "$out/.config" -e A20S_AUDIO_ABI_COMPAT -d BPF_EVENTS
+  1) scripts/config --file "$out/.config" -e A20S_AUDIO_ABI_COMPAT
+     # BPF_EVENTS is hidden/no-prompt; remove its merged fragment value so
+     # Kconfig recomputes it from the audio-ABI dependency above.
+     sed -i '/^CONFIG_BPF_EVENTS=/d; /^# CONFIG_BPF_EVENTS is not set$/d' "$out/.config"
      make "${args[@]}" olddefconfig
      grep -Fxq CONFIG_A20S_AUDIO_ABI_COMPAT=y "$out/.config"
+     grep -E '^(CONFIG_(A20S_AUDIO_ABI_COMPAT|BPF_EVENTS)=|# CONFIG_BPF_EVENTS is not set)' "$out/.config"
      grep -Fxq '# CONFIG_BPF_EVENTS is not set' "$out/.config" ;;
   0) scripts/config --file "$out/.config" -d A20S_AUDIO_ABI_COMPAT
      make "${args[@]}" olddefconfig ;;
