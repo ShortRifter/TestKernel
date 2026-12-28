@@ -446,6 +446,8 @@ struct mdss_dsi_ctrl_pdata {
 	bool bklt_en_gpio_invert;
 	/* Track GPIO requests across panel power/reset transitions. */
 	bool panel_reset_gpios_requested;
+	/* FT8006P keeps its display reset GPIO claimed across resume callbacks. */
+	bool ft_panel_reset_gpio_requested;
 	bool vdd_ext_gpio_requested;
 	bool intf_mux_gpio_requested;
 	int lcd_mode_sel_gpio;
