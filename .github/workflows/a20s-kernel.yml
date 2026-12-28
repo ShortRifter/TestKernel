@@ -327,6 +327,14 @@ jobs:
           done
           printf '%s\n' 'EROFS and LRU code linked; cpuset enabled. Required BPF networking config and helper symbols checked. BPF runtime untested. fs-verity not enabled.' > artifacts/backport-verification.txt
           cp scripts/a20s/{BACKPORTS,CGROUP-BACKPORT,FSVERITY-BACKPORT,BPF-FREEZE,MANUAL-BUILD}.md artifacts/
+      - name: Verify stock A20s Qualcomm audio module ABI
+        run: |
+          set -euo pipefail
+          vendor="$RUNNER_TEMP/a20s-vendor"
+          git clone --depth=1 --filter=blob:none --sparse --branch rewrite/a20s-android17-vendor https://github.com/ShortRifter/vendor_samsung_a20s.git "$vendor"
+          git -C "$vendor" sparse-checkout set lib/modules
+          python3 scripts/a20s/check-vendor-audio-abi.py out/Module.symvers "$vendor/lib/modules" out/include/config/kernel.release --report artifacts/vendor-audio-abi.txt
+          cp out/Module.symvers artifacts/Module.symvers
       - name: Generate standalone Samsung A20s boot.img
         run: |
           python3 scripts/a20s/make-boot-image.py artifacts/Image.gz-dtb artifacts/A20s-KSU-3.4.0-boot.img --info artifacts/boot-image-info.json
