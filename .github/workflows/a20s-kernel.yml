@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [a20s-modern-backports]
   push:
-    branches: [a20s-modern-backports, fix/a20s-ft8006p-double-press-wake]
+    branches: [a20s-modern-backports, a20s-audio-abi-test, fix/a20s-ft8006p-double-press-wake]
     paths:
       - 'drivers/android/**'
       - 'drivers/input/misc/abov_sar*.c'
@@ -171,6 +171,7 @@ jobs:
       - name: Compile kernel
         env:
           HOSTCFLAGS: -fcommon
+          AUDIO_ABI_COMPAT: ${{ github.ref == 'refs/heads/a20s-audio-abi-test' && '1' || '0' }}
         run: JOBS="$(nproc)" ./build_kernel.sh
       - name: Build ABI-matched A20s Pronto WLAN module
         env:
