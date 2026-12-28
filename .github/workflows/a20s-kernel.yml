@@ -143,7 +143,7 @@ jobs:
         if: github.ref == 'refs/heads/a20s-modern-backports'
         run: python3 scripts/a20s/check-ilitek-resume.py
       - name: Verify FT8006P panel reset GPIO cleanup
-        if: github.ref == 'refs/heads/a20s-modern-backports'
+        if: github.ref == 'refs/heads/a20s-modern-backports' || github.event_name == 'pull_request'
         run: python3 scripts/a20s/check-ft-panel-reset-cleanup.py
       - name: Verify WCNSS and IPA/RMNET networking paths
         if: github.ref == 'refs/heads/a20s-modern-backports'

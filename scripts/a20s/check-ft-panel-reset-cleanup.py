@@ -84,18 +84,39 @@ power_on = between(
 
 checks = {
     # FT8006P reset ownership.
-    "FT reset tracks display GPIO ownership": "rst_gpio_requested = true;" in ft,
+    "FT reset has persistent display GPIO ownership state": (
+        "bool ft_panel_reset_gpio_requested;" in header
+    ),
+    "FT reset skips duplicate display GPIO requests": re.search(
+        r"if \(!ctrl_pdata->ft_panel_reset_gpio_requested\)\s*\{\s*"
+        r"rc = gpio_request\(ctrl_pdata->rst_gpio, \"disp_rst_n\"\);",
+        ft, re.S) is not None,
+    "FT reset records ownership only after a successful request": re.search(
+        r"if \(!ctrl_pdata->ft_panel_reset_gpio_requested\).*?"
+        r"if \(rc\).*?return rc;.*?"
+        r"ctrl_pdata->ft_panel_reset_gpio_requested = true;",
+        ft, re.S) is not None,
     "FT reset tracks touch GPIO ownership": "tp_rst_gpio_requested = true;" in ft,
     "FT enable failures converge on cleanup": "goto enable_error;" in ft,
     "FT enable cleanup releases touch reset": re.search(
         r"enable_error:.*?if \(tp_rst_gpio_requested\).*?gpio_free\(ctrl_pdata->wt_tp_rst_gpio\)",
         ft, re.S) is not None,
-    "FT enable cleanup releases display reset": re.search(
-        r"enable_error:.*?if \(rst_gpio_requested\).*?gpio_free\(ctrl_pdata->rst_gpio\)",
+    "FT enable cleanup releases only a newly acquired display reset": re.search(
+        r"enable_error:.*?if \(rst_gpio_requested\)\s*\{\s*"
+        r"gpio_free\(ctrl_pdata->rst_gpio\);\s*"
+        r"ctrl_pdata->ft_panel_reset_gpio_requested = false;",
         ft, re.S) is not None,
     "FT disable failures converge on cleanup": "goto disable_error;" in ft,
-    "FT disable cleanup releases display reset": re.search(
-        r"disable_error:.*?gpio_free\(ctrl_pdata->rst_gpio\)",
+    "FT disable cleanup releases only an owned display reset": re.search(
+        r"disable_error:.*?if \(ctrl_pdata->ft_panel_reset_gpio_requested\)\s*\{\s*"
+        r"gpio_free\(ctrl_pdata->rst_gpio\);\s*"
+        r"ctrl_pdata->ft_panel_reset_gpio_requested = false;",
+        ft, re.S) is not None,
+    "FT disable with missing touch reset still releases display reset": re.search(
+        r"if \(!gpio_is_valid\(ctrl_pdata->wt_tp_rst_gpio\)\).*?"
+        r"if \(!enable && ctrl_pdata->ft_panel_reset_gpio_requested\)\s*\{\s*"
+        r"gpio_free\(ctrl_pdata->rst_gpio\);\s*"
+        r"ctrl_pdata->ft_panel_reset_gpio_requested = false;",
         ft, re.S) is not None,
     "FT successful enable retains display reset ownership": re.search(
         r"/\* Keep the display reset GPIO requested while the panel is on\. \*/\s*return 0;",
